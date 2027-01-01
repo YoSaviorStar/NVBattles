@@ -8,7 +8,7 @@ test('Placement review blocks play until ranked, preserves overflow and rejects 
  const db={active:[],history:[],players:Object.fromEntries(ids.map(id=>[id,{...player(id,id),access:'approved'}]))}
  for(let i=0;i<5;i++){
   const m=start(db,ids,pool)
-  assert.equal(m.reveal-m.time,5000)
+  assert.equal(m.reveal-m.time,6000)
   const body={action:'live',match:m.id,version:0,line:[1,0]}
   assert.throws(()=>change(db,body,b,pool))
   change(db,body,a,pool)
@@ -67,4 +67,49 @@ test('Scorehall, free ranks, return from break, decisions and end clock',()=>{
  run('finish',{line:[4,0],values:{[b]:-10}})
  const end=db.history[0]
  assert.equal(elapsed(end),elapsed(end,Date.now()+20000))
+})
+import {metrics} from './rules.js'
+test('Chance and possession example, zero totals and complementary momentum',()=>{
+ const z=metrics(0,0,50)
+ assert.deepEqual(z.momentum,[50,50])
+ assert.deepEqual(metrics(0,0,100).momentum,[62.5,37.5])
+ assert.deepEqual(metrics(1,0,0).momentum,[50,50])
+ const db={active:[],history:[],players:Object.fromEntries(ids.map(id=>[id,{...player(id,id),access:'approved'}]))}
+ const m=start(db,ids,pool)
+ const run=(action,x={},actor=a)=>change(db,{action,version:m.version,match:m.id,...x},actor,pool)
+ run('setup',{skin:17,home:b,away:a})
+ assert.throws(()=>run('chance',{side:0},b))
+ assert.throws(()=>run('possession',{side:1,value:102}))
+ for(const side of [1,1,1,1,1,0,0,0])run('chance',{side})
+ run('possession',{side:1,value:69})
+ run('visibility',{field:'chances',show:true})
+ assert.equal(m.stats.samples.length,9)
+ assert.equal(m.stats.show.chances,true)
+ const z2=metrics(...m.stats.chances,m.stats.pp)
+ assert.deepEqual(z2.pp,[31,69])
+ assert.deepEqual(z2.xp,[0.93,3.45])
+ assert.deepEqual(z2.momentum.map(n=>n.toFixed(2)),['27.74','72.26'])
+ run('setup',{skin:18,home:a,away:b})
+ assert.deepEqual(m.stats.chances,[3,5])
+ run('possession',{side:0,value:62.25})
+ assert.equal(metrics(...m.stats.chances,m.stats.pp).pp[1],37.75)
+ run('finish',{line:[4,0]})
+ assert.equal(db.history[0].stats.samples.length,10)
+})
+
+import {meetings} from './rules.js'
+test('Head-to-head follows player IDs, excludes current, later, unrelated and void matches',()=>{
+ const current={id:'now',time:100,ids:['a','b']}
+ const old={id:'prior',closed:42,ids:['b','a'],line:[4,1],winner:'b'}
+ const rows=meetings([old,{...old,closed:102},{...old,id:'now'},{...old,winner:'void'},{...old,ids:['b','c']}],current)
+ assert.equal(rows.length,1)
+ assert.deepEqual(rows[0].line,[1,4])
+ assert.equal(rows[0].winner,'b')
+})
+
+import {formBefore} from './rules.js'
+test('Form takes five earlier results against any opponent, newest first',()=>{
+ const h=Array.from({length:7},(_,i)=>({id:i,closed:i,ids:['a','c'],winner:i%2?'a':'c'}))
+ h.push({id:9,closed:7,ids:['a','b'],winner:'void'},{id:10,closed:10,ids:['a','b'],winner:'b'})
+ assert.deepEqual(formBefore(h,{id:20,time:8,ids:['b','a']}),[[],['L','W','L','W','L']])
 })

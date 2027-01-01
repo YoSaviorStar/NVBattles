@@ -22,7 +22,7 @@ export function start(d,ids,games,name,custom=false,past=false){
  const options=pool.filter(g=>g.name===name)
  check(options.length,'This game has no free server.')
  const time=Date.now()
- const m={id:randomUUID(),ids,name,time,link:past?'':pick(options).link,line:[0,0],goals:[],version:0,reveal:custom?time:time+5000}
+ const m={id:randomUUID(),ids,name,time,link:past?'':pick(options).link,line:[0,0],goals:[],version:0,reveal:custom?time:time+6000}
  d.active.push(m)
  return m
 }
@@ -129,6 +129,7 @@ export function change(d,b,id,games){
   }
   return
  }
+ case 'chance':case 'possession':case 'visibility':return changeStats(d.active.find(x=>x.id===b.match),b)
  case 'pause':case 'break':case 'return':case 'setTime':case 'warn':case 'spectrum':case 'check':case 'decision':
   return control(d.active.find(x=>x.id===b.match),b)
  case 'timer':case 'setup':case 'palette':{
@@ -139,7 +140,7 @@ export function change(d,b,id,games){
    check(!m.started&&!m.breaking,'The timer is already running.')
    m.started=Date.now()
   }else if(b.action==='setup'){
-   check(Number.isInteger(b.skin)&&b.skin>=1&&b.skin<=16&&m.ids.includes(b.home)&&m.ids.includes(b.away)&&b.home!==b.away,'Choose a template, home player and away player.')
+   check(Number.isInteger(b.skin)&&b.skin>=1&&b.skin<=18&&m.ids.includes(b.home)&&m.ids.includes(b.away)&&b.home!==b.away,'Choose a template, home player and away player.')
    m.layout={skin:b.skin,home:b.home,colors:m.layout?.colors||{}}
   }else{
    check(m.layout,'Set up a scoreboard first.')
@@ -191,4 +192,46 @@ function control(m,b){
    break
  }
  m.version++
+}
+
+export function metrics(c0,c1,pp0){
+ const pp=[pp0,Math.round((100-pp0)*100)/100]
+ const chances=[c0,c1],xp=chances.map((c,i)=>c*pp[i]/100)
+ const share=(a,b)=>a+b===0?0.5:a/(a+b)
+ const first=50*share(xp[0],xp[1])+25*share(c0,c1)+pp0/4
+ return {chances,pp,xp,momentum:[first,100-first]}
+}
+function changeStats(m,b){
+ check(m?.layout,'Create a scoreboard for an active match first.')
+ check(m.version===b.version,'Match changed. Refresh before updating stats.')
+ const stats=m.stats??={chances:[0,0],pp:50,show:{},samples:[]}
+ if(b.action==='visibility'){
+  check(['chances','pp','xp','momentum','graph','h2h','form'].includes(b.field)&&typeof b.show==='boolean')
+  stats.show[b.field]=b.show
+ }else{
+  check(!m.breaking&&!m.checking,'Resume play before changing statistics.')
+  check(b.side===0||b.side===1,'Choose a player.')
+  if(b.action==='chance')stats.chances[b.side]++
+  else{
+   check(b.action==='possession'&&Number.isFinite(b.value)&&b.value>=0&&b.value<=100,'Enter 0–100 percent.')
+   const next=Math.round((b.side?100-b.value:b.value)*100)/100
+   if(next===stats.pp)return
+   stats.pp=next
+  }
+  stats.samples.push([elapsed(m),...stats.chances,stats.pp])
+ }
+ m.version++
+}
+
+export function meetings(history,m){
+ return history.filter(x=>x.id!==m.id && x.closed<=m.time && x.ids.length===2 &&
+  x.ids.includes(x.winner) && m.ids.every(i=>x.ids.includes(i)))
+ .sort((a,b)=>b.closed-a.closed)
+ .map(x=>({id:x.id,name:x.name,closed:x.closed,winner:x.winner,
+  line:x.line?m.ids.map(i=>x.line[x.ids.indexOf(i)]):null}))
+}
+
+export function formBefore(history,m){
+ const prior=history.filter(x=>x.id!==m.id&&x.closed<=m.time&&x.ids.length===2&&x.ids.includes(x.winner)&&x.ids.some(id=>m.ids.includes(id))).sort((a,b)=>b.closed-a.closed)
+ return m.ids.map(id=>prior.filter(x=>x.ids.includes(id)).slice(0,5).map(x=>x.winner===id?'W':'L'))
 }
