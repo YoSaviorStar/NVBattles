@@ -20,6 +20,10 @@ test('Approvals, queue, privacy, live goals, overlay, custom games and bans',asy
  const social=(cookie,body,room='')=>call(cookie,body,'page=/chat&room='+room)
  await social(admin,{action:'friend',id:b})
  assert.ok((await social(p)).social.incoming.includes(a))
+ const mail=await call(p,null,'page=/mailbox')
+ assert.equal(mail.mail[0].topic,'Friend request')
+ assert.equal((await call(p,{action:'readAll'},'page=/mailbox')).unread,0)
+ assert.equal((await call(c,null,'page=/mailbox')).mail.length,0)
  const direct=(await social(p,{action:'accept',id:a})).chat.rooms[0].id
  assert.ok((await social(c,{action:'send',text:'not allowed',room:direct})).error)
  await social(admin,{action:'send',room:direct,text:'private'})
@@ -71,7 +75,7 @@ test('Approvals, queue, privacy, live goals, overlay, custom games and bans',asy
  assert.ok((await call(admin,{...timer,version:2})).error)
  const palette={action:'palette',version:2,match:match.id,colors:{[a]:'#abcdef',[b]:'#dd2288'}}
  assert.equal((await call(admin,palette)).match.layout.colors[b],'#dd2288')
- await wait(5100)
+ await wait(6100)
  const open=(await call(p)).match
  assert.ok(open.link)
  const body={match:match.id,action:'live',line:[0,1],version:3,at:3}
@@ -87,7 +91,14 @@ test('Approvals, queue, privacy, live goals, overlay, custom games and bans',asy
  assert.equal(overlay.match.layout.home,b)
  assert.equal(overlay.players[1].color,'#abcdef')
  assert.equal(feed.users[b].alias,'Winner')
- await call(admin,{...body,version:4,action:'finish',line:[0,4]})
+ const chance={action:'chance',side:1,version:4,match:match.id}
+ assert.ok((await call(p,chance)).error)
+ await call(admin,chance)
+ const details='page=/matches&id='+match.id
+ assert.deepEqual((await call('',null,details)).live[0].stats.chances,[0,1])
+ assert.equal((await call('',null,'obs='+match.id)).match.stats.samples.length,1)
+ await call(admin,{...body,version:5,action:'finish',line:[0,4]})
+ assert.equal((await call('',null,details)).played[0].stats.samples.length,1)
  assert.equal((await call(p)).me.wins,1)
  assert.equal((await call('',null,'page=/profile&id=102')).played.length,1)
  const custom=await call(admin,{action:'create',ids,name:'NV Battles'})
@@ -96,5 +107,6 @@ test('Approvals, queue, privacy, live goals, overlay, custom games and bans',asy
  await call(admin,{action:'ban',id:b})
  assert.ok((await call(p)).error)
 })
+
 
 

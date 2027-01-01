@@ -39,29 +39,127 @@ function duel(m,own=false){
 }
 function obsLink(m){return '/obs?id='+encodeURIComponent(m.id)}
 const broadcast=m=>!m.layout?(d.admin?'<a href="/scorehall">Set up scoreboard ↗</a>':''):(d.admin?'<a href="/scorehall?id='+m.id+'">Scorehall ↗</a> · ':'')+'<a target="_blank" rel="noopener" href="'+obsLink(m)+'">OBS scoreboard ↗</a> <button data-copy="'+esc(m.id)+'">Copy URL</button>'
+function orderedMatch(m){
+ const home=m.layout?.home||m.ids[0]
+ return facts({...m,layout:m.layout||{home}},m.ids.map(user))
+}
 function result(m){
- return '<article><div class="split"><small>'+esc(m.name)+'</small><span>'+date(m.closed||m.time)+'</span></div>'+duel(m)+goals(m)+(!m.closed?broadcast(m):'')+'</article>'
+ const [a,b]=orderedMatch(m)
+  const side=s=>{
+  const delta=m.scores?.[s.k]
+  return '<div><span>'+label(s.p)+'<small class="rowRP">'+esc(delta?points(delta[0])+(delta[0]!=null?' ('+signed(delta[1]-delta[0])+')':''):points(s.p.points))+'</small></span>'+avatar(s.p)+'</div>'
+ }
+ return '<a class="fixture" href="/matches?id='+encodeURIComponent(m.id)+'"><small>'+(m.closed?'FT':clockTag(m))+'</small>'+side(a)+'<strong>'+(m.line?m.line[a.k]+' – '+m.line[b.k]:'VS')+'</strong>'+side(b)+'<small>'+esc(m.name)+' · '+new Date(m.time).toLocaleDateString()+'</small></a>'
+}
+function matchView(id){
+ const m=[...d.live,...d.played].find(x=>x.id===id)
+ const back='<a href="/matches">‹ Matches</a>'
+ if(!m)return back+'<article>Match unavailable.</article>'
+ const pair=orderedMatch(m),[a,b]=pair
+ const score=line=>line?line[a.k]+' – '+line[b.k]:'VS'
+ const side=s=>{
+  const delta=m.scores?.[s.k]
+  const rank=delta?points(delta[0])+(delta[0]!=null?' ('+signed(delta[1]-delta[0])+')':''):points(s.p.points)
+  return '<div>'+avatar(s.p)+profile(s.p)+'<small>'+esc(rank)+'</small></div>'
+ }
+ const events=[...m.goals,...(m.warnings||[])].sort((x,y)=>(x.at??Infinity)-(y.at??Infinity))
+ const tally=[0,0]
+ const timeline=events.map(e=>{
+  const home=e.side===a.k
+  if(e.count)tally[e.side]+=e.count
+  const txt=e.count?'+'+e.count+' point'+(e.count===1?'':'s')+' · '+score(tally):e.kind==='warn'?'🟨 Warning':'🟥 Spectrum warning'
+  const who='<div>'+label(home?a.p:b.p)+'<small>'+txt+'</small></div>'
+  return '<div class="moment">'+(home?who:'<div></div>')+'<b>'+(e.at==null?'FT':clock(e.at))+'</b>'+(home?'':who)+'</div>'
+ }).join('')
+ const line=(key,title,suffix='')=>'<div class="compare"><b>'+a[key]+suffix+'</b>'+title+'<b>'+b[key]+suffix+'</b></div>'
+ const stats=m.stats?'<div class="facts9">'+plot(m,pair)+'<div><h3>Top stats</h3>'+line('pp','Point Possession','%')+'<div class="posMeter">'+pair.map(s=>'<i data-tone="'+s.color+'" data-share="'+s.pp+'"></i>').join('')+'</div>'+line('xp','Expected points (xP)')+line('chances','Chances')+line('momentum','Momentum','%')+'</div></div>':'<article>No chance or possession data recorded.</article>'
+ return '<div class="report"><article><div class="split">'+back+'<strong class="venue11">'+gameIcon(m)+esc(m.name)+'</strong><small>'+date(m.time)+'</small></div><div class="lineup">'+side(a)+'<div><strong>'+score(m.line)+'</strong><small>'+(m.closed?'Full time':m.breaking?'Short break':'Live')+'</small>'+clockTag(m)+'</div>'+side(b)+'</div><div class="split"><span><button data-report="facts" aria-pressed="'+!h2hOpen+'">Facts</button><button data-report="events">Events</button><button data-report="h2h" aria-pressed="'+h2hOpen+'">Head-to-Head</button></span><span>'+(!m.closed?broadcast(m):'')+'</span></div></article>'+(h2hOpen?rivalry(m,pair):'<div id="facts">'+formStrip(m,pair)+stats+'</div><article id="events"><h3>Events</h3>'+ (timeline||'No recorded events')+'<hr>'+(m.closed?'FT':'Live')+'　'+score(m.line)+'</article>')+'</div>'
 }
 function games(list){return list.map(result).join('')||'<article>No matches yet.</article>'}
 function request(p){
  return '<article><h3>'+(p.access==='declined'?'Request declined':'Queue access requested')+'</h3>Only moderators see your explanation.<form data-action="request"><label>Why would you like to play? (optional)<textarea maxlength="500" name="reason">'+esc(p.reason)+'</textarea></label><button>'+(p.access==='declined'?'Request again':'Update request')+'</button></form></article>'
 }
+function formStrip(m,pair){
+ return '<div class="form11"><small>PLAYER FORM　 /　 LATEST FIRST</small><div>'+pair.map(s=>{
+  const results=m.form?.[s.k]||[]
+  return '<div><strong>'+s.name+'</strong><div>'+Array.from({length:5},(_,i)=>'<b class="chip'+(results[i]||'')+'">'+(results[i]||'–')+'</b>').join('')+'</div></div>'
+ }).join('')+'</div></div>'
+}
+function gameIcon(m){
+ return '<img class="game11" alt="" src="/game-icon?key='+m.name.toLowerCase().replace(/[^a-z0-9]/g,'')+'">'
+}
+document.addEventListener('error',e=>{if(e.target.matches?.('.game11')&&!e.target.dataset.failed){e.target.dataset.failed='1';e.target.src='/logo.png'}},true)
+function arena(m){
+ const i=m.ids.indexOf(d.me.id),j=1-i
+ const player=k=>'<div class="fighter">'+(k===i?'<small>YOU</small>':'<small>OPPONENT</small>')+card(user(m.ids[k]))+'</div>'
+ const ready=!!m.link
+ return '<section class="arena11 versus"><small>◆　 NV RANKED　 /　 '+(ready?'ARENA SELECTED':'MATCH FOUND')+'　◆</small><div class="faces">'+player(i)+'<div class="vs11">'+(ready?gameIcon(m):'<b>VS</b>')+'</div>'+player(j)+'</div><h1 id="game">'+esc(m.name)+'</h1>'+(ready?'<div class="live11">'+m.line[i]+'　–　'+m.line[j]+'　'+clockTag(m)+'</div><a class="cta" target="_blank" rel="noopener" href="'+esc(m.link)+'">Join private server ↗</a>':'<div class="roll11"></div><p>Drawing your arena…</p>')+'</section>'+goals(m)
+}
+
 function play(){
  const p=d.me,m=d.match
- if(m)return '<section><small>MATCH FOUND</small><h1 id="game">'+esc(m.name)+'</h1>'+duel(m,true)+(m.link?'<a class="cta" target="_blank" rel="noopener" href="'+esc(m.link)+'">Join private server ↗</a>':'<p>Preparing your server…</p>')+'</section>'+goals(m)
+ if(m)return arena(m)
  const n=Math.min(p?.games||0,5),rank=p?.rank||'Unranked'
- let button=!p?'<a class="cta" href="/login">Link Roblox ↗</a>':p.review?'<h2>A moderator is reviewing your rank</h2><p>A moderator will assign your starting rank.</p>':p.access!=='approved'?'<p>Moderator approval required to queue.</p>':d.queued?'<button class="cta" data-action="leave">Cancel queue</button><p>Searching for a rival…</p>':'<button class="cta" data-action="join" '+(!d.configured?'disabled':'')+'>Queue</button>'
- return '<section><small>NV RANKED / 1 VS 1</small><h1>'+icon(rank)+rank+'</h1>'+(p?.points==null?'<div class="bars">'+Array.from({length:5},(_,i)=>'<b class="'+(i<n?'lit':'')+'"></b>').join('')+'</div><p>'+n+' / 5 placements completed</p>':'<p>'+p.rp+(rank==='Nightmare'?' RP · Unlimited':' / 100 RP')+'</p>')+button+'</section>'+
+ let button=!p?'<a class="cta" href="/login">Link Roblox ↗</a>':p.review?'<h2>A moderator is reviewing your rank</h2><p>A moderator will assign your starting rank.</p>':p.access!=='approved'?'<p>Moderator approval required to queue.</p>':d.queued?'<button class="cta" data-action="leave">Cancel queue</button><p>Searching for a rival…</p>':'<button class="cta" data-action="join" '+(!d.configured?'disabled':'')+'>Queue　↗</button>'
+ return '<section class="arena11 '+(d.queued?'search11':'')+'"><small>◆　 NV RANKED　 /　 1 VS 1 　◆</small><div class="crest11">'+icon(rank)+'</div><h1>'+rank+'</h1>'+(p?.points==null?'<div class="bars">'+Array.from({length:5},(_,i)=>'<b class="'+(i<n?'lit':'')+'"></b>').join('')+'</div><p>'+n+' / 5 placements completed</p>':'<p>'+p.rp+(rank==='Nightmare'?' RP · Unlimited':' / 100 RP')+'</p>')+button+'</section>'+
  (p&&p.access!=='approved'?request(p):'')+(p?'<h3>Recent matches</h3>'+games(d.played):'')
 }
+let range=0,rpMode='division'
+function mailbox(){
+ if(!d.me)return '<a href="/login">Sign in to open your mailbox</a>'
+ return '<small>NV / NOTIFICATIONS</small><div class="split"><h2>Mailbox</h2><button data-action="readAll">Mark all as read</button></div>'+
+ (d.mail.map(m=>'<article class="letter '+(m.read?'':'newmail')+'"><div class="split"><small>'+(m.read?'':'● ')+esc(m.topic)+'</small><time>'+date(m.stamp)+'</time></div><h3>'+esc(m.text)+'</h3><button data-action="readOne" data-id="'+m.id+'">Open ↗</button></article>').join('')||'<article>No notifications yet.</article>')
+}
+function progress(){
+ const list=(d.trend||[]).filter(x=>!range||x.when>=time()-range*86400000)
+ const choice=(x,name)=>'<option value="'+x+'" '+(range===x?'selected':'')+'>'+name+'</option>'
+ return '<article id="progress"><div class="split"><h3>Rank & RP history</h3><select aria-label="Period" id="period">'+choice(0,'All time')+choice(7,'7 days')+choice(30,'30 days')+choice(90,'90 days')+'</select></div>'+
+ (!list.length?'<p>No ranked results in this period.</p>':trendChart(list,true)+'<select id="rpMode" aria-label="Points view"><option value="division">Division RP</option><option value="total" '+(rpMode==='total'?'selected':'')+'>Total ladder points</option></select>'+trendChart(list,false))+'</article>'
+}
+function trendChart(list,rank){
+ const vals=list.map(x=>rank?Math.min(24,Math.floor(x.points/100)):rpMode==='total'?x.points:rp(x.points))
+ const [min,max]=vals.reduce(([a,b],v)=>[Math.min(a,v),Math.max(b,v)],[Infinity,-Infinity])
+ const low=rank?Math.max(0,min-1):rpMode==='total'?Math.max(0,Math.floor(min/100)*100-100):0
+ const high=rank?Math.min(24,max+1):Math.max(low+100,Math.ceil(max/100)*100)
+ const start=list[0].when,end=list.at(-1).when
+ const color=rank?'#ca91ff':'#ff79c7',id=rank?'rank':'rp'
+ const y=v=>172-145*(v-low)/(high-low),x=i=>start===end?472:130+684*(list[i].when-start)/(end-start)
+ const ticks=rank&&high-low<=7?Array.from({length:high-low+1},(_,i)=>low+i):[...new Set(Array.from({length:5},(_,i)=>Math.round(low+(high-low)*i/4)))]
+ const grid=ticks.map(v=>'<text x="116" y="'+(y(v)+5)+'" text-anchor="end">'+(rank?d.ranks[v]:v)+'</text><path d="M130 '+y(v)+'H814" stroke="#31384b"/>').join('')
+ const line=vals.map((v,i)=>i===0?'M'+x(i)+' '+y(v):rank?'H'+x(i)+'V'+y(v):'L'+x(i)+' '+y(v)).join(' ')
+ const info=i=>esc(date(list[i].when)+' · '+list[i].label+' · '+points(list[i].points)+' · '+list[i].points+' total')
+ const marks=vals.map((v,i)=>'<circle tabindex="0" role="img" aria-label="'+info(i)+'" data-tip="'+info(i)+'" cx="'+x(i)+'" cy="'+y(v)+'" r="5" fill="'+color+'" stroke="#141525"><title>'+info(i)+'</title></circle>').join('')
+ const short=t=>new Date(t).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'2-digit'})
+ return '<div class="trend"><small>'+(rank?'RANK':rpMode==='total'?'TOTAL LADDER POINTS':'DIVISION RP')+'</small><svg viewBox="0 0 840 208" role="group"><defs><linearGradient id="'+id+'Fill" x1="0" y1="0" x2="0" y2="1"><stop stop-color="'+color+'" stop-opacity=".28"/><stop offset="1" stop-color="'+color+'" stop-opacity="0"/></linearGradient></defs>'+grid+'<path d="'+line+'V172H'+x(0)+'Z" fill="url(#'+id+'Fill)"/><path d="'+line+'" stroke="'+color+'" fill="none" stroke-width="3"/>'+marks+'<text x="130" y="200">'+short(start)+'</text>'+(end!==start?'<text x="814" y="200" text-anchor="end">'+short(end)+'</text>':'')+'</svg><output>'+info(vals.length-1)+'</output></div>'
+}
+for(const ev of ['focusin','pointerover','click'])document.addEventListener(ev,e=>{
+ if(e.target.dataset?.tip)e.target.closest('.trend').querySelector('output').textContent=e.target.dataset.tip
+})
+
+
+function rivalry(m,pair,onAir=false){
+ const rows=m.meetings||[], [a,b]=pair
+ const wins=s=>rows.filter(r=>r.winner===s.p.id).length
+ const title='<div class="rtitle">HEAD-TO-HEAD · '+rows.length+' PRIOR '+(rows.length===1?'MATCH':'MATCHES')+'</div>'
+ const total='<div class="rscore"><span>'+a.name+'</span><b>'+wins(a)+' – '+wins(b)+'</b><span>'+b.name+'</span></div>'
+ const score=r=>r.line?r.line[a.k]+' – '+r.line[b.k]:r.winner===a.p.id?'W – L':'L – W'
+ const games=rows.map(r=>'<a href="/matches?id='+encodeURIComponent(r.id)+'"><span>'+esc(r.name)+'<small>'+date(r.closed)+'</small></span><b>'+score(r)+'</b><span>'+ (r.winner===a.p.id?a.name:b.name)+' won</span></a>').join('')
+ if(!onAir)return '<article class="rivalry">'+title+total+'<small>Wins before this match</small>'+ (games||'<p>First meeting</p>')+'</article>'
+ return '<div class="rivalry">'+title+total+(rows.length?'<div class="reel">'+rows.map(r=>'<div hidden>'+new Date(r.closed).toLocaleDateString()+'　'+esc(r.name)+'　<b>'+score(r)+'</b></div>').join('')+'</div>':'')+'</div>'
+}
+let h2hOpen=false
 function board(){
- return tabs()+'<small>NV RANKED / TOP 25</small><h2>Leaderboard</h2><article><div class="row"><span>#</span><span>Player</span><span>Rank</span><span>RP</span></div>'+ (d.board.map((id,i)=>{const p=user(id);return '<div class="row '+(id===d.me?.id?'mine':'')+'"><strong>'+(i+1)+'</strong><span>'+profile(p)+'</span><span>'+icon(p.rank)+p.rank+'</span><strong>'+p.rp+'</strong></div>'}).join('')||'<p>No ranked players yet.</p>')+'</article>'
+ const list=d.board.slice(0,25).map(user)
+ const crown='<svg width="54" height="38" viewBox="0 0 54 38" aria-hidden="true"><path fill="currentColor" d="M4 8l13 9L27 2l10 15 13-9-6 22H10zM10 33h34v3H10Z"/><path fill="#623721" d="M27 14l4 6-4 6-4-6Z"/></svg>'
+ const top=list.slice(0,3).map((p,i)=>'<a class="pedal place'+i+'" href="/profile?id='+p.id+'">'+(i===0?crown:'')+'<div class="medal">'+avatar(p)+'<b>'+(i+1)+'</b></div><strong>'+label(p)+'</strong><div>'+icon(p.rank)+p.rank+'</div><em>'+p.rp+' RP</em></a>').join('')
+ const rest=list.slice(3).map((p,i)=>'<a class="honor '+(p.id===d.me?.id?'mySpot':'')+'" href="/profile?id='+p.id+'"><b>'+String(i+4).padStart(2,'0')+'</b><span>'+avatar(p)+label(p)+'</span><span>'+icon(p.rank)+p.rank+'</span><strong>'+p.rp+' RP</strong></a>').join('')
+ return tabs()+'<div class="royal"><div class="gala"><small>◆　 NV BATTLES　 /　 RANKED 　◆</small><h1>Hall of Champions</h1><div class="podium">'+(top||'Awaiting the first ranked player')+'</div></div>'+(rest?'<div class="honor"><small>#</small><small>PLAYER</small><small>RANK</small><small>RP</small></div>'+rest:'')+'</div>'
 }
 function profilePage(){
  const id=query.get('id')||d.me?.id,p=user(id)
  if(!p?.id)return 'Profile unavailable'
  return '<section>'+card(p)+friendBar(p)+'<p>Roblox · '+esc(p.display)+' (@'+esc(p.name)+')</p><h3>'+p.games+' matches · '+p.wins+' wins · '+(p.games?(100*p.wins/p.games).toFixed(1):'0')+'% win rate</h3>'+(p.review?'<p>Rank under review</p>':'')+'</section>'+
- (d.me?.id===id?custom(p)+'<form data-action="alias"><label>Site name <input name="alias" maxlength="20" value="'+esc(p.alias)+'" placeholder="'+esc(p.name)+'"></label><button>Save name</button><button type="button" data-action="reset">Use Roblox name</button></form>':'')+'<h2>Match history</h2>'+games(d.played.slice(0,limit))+more(d.played)
+ progress()+(d.me?.id===id?custom(p)+'<form data-action="alias"><label>Site name <input name="alias" maxlength="20" value="'+esc(p.alias)+'" placeholder="'+esc(p.name)+'"></label><button>Save name</button><button type="button" data-action="reset">Use Roblox name</button></form>':'')+'<h2>Match history</h2>'+games(d.played.slice(0,limit))+more(d.played)
 }
 function more(a){return limit<a.length?'<button data-action="more">Show more</button>':''}
 function filtered(){
@@ -74,6 +172,7 @@ function filtered(){
  return '<h2>Live matches · '+live.length+'</h2>'+games(live)+'<h2>Matches played · '+played.length+'</h2>'+games(played.slice(0,limit))+more(played)
 }
 function matches(){
+ if(query.get('id'))return matchView(query.get('id'))
  const opts=[...new Set(['Unranked',...d.ranks.flatMap(r=>[r.split(' ')[0],r])])]
  return tabs()+'<div class="filters"><input type="search" id="search" placeholder="Search players" aria-label="Search players" value="'+esc(search)+'"><select id="tier" aria-label="Rank"><option value="">All ranks</option>'+opts.map(r=>'<option '+(tier===r?'selected':'')+'>'+r+'</option>').join('')+'</select></div><div id="list">'+filtered()+'</div>'
 }
@@ -103,7 +202,7 @@ function staffPage(skip){
  '<details><summary>Player management</summary><select id="manage">'+opts(d.staff)+'</select><div id="managePanel"></div></details>'+
  '<template id="forms">'+d.staff.map(p=>'<div id="manage'+p.id+'">'+(p.access==='banned'?'Permanently banned':rankForm(p)+(p.mod?'':'<button class="loss" data-action="ban" data-id="'+p.id+'">Permanently ban</button>'))+'</div>').join('')+'</template>'
 }
-const skins=['Crown','Metro','Velocity','Blocks','Split','Mirror','Badge','Panorama','Peak','Track','Tower','Rush','Panels','Curve','Elderwood','Midnight Heist']
+const skins=['Crown','Metro','Velocity','Blocks','Split','Mirror','Badge','Panorama','Peak','Track','Tower','Rush','Panels','Curve','Elderwood','Midnight Heist','Canopy Falls','Sunset Cove']
 const hall=page==='/scorehall',sessionsTab=query.get('tab')==='sessions'
 let chosen=0,picked='',home='',away=''
  const rankForm=p=>'<form data-action="adjust" data-id="'+p.id+'">'+card(p)+'<label>Rank <select name="tier">'+(options(0,24,Math.max(0,p.index)))+'</select></label><label>RP <input name="rp" type="number" min="0" required value="'+p.rp+'"></label><button>Assign rank</button></form>'
@@ -188,7 +287,70 @@ function detail(forest){
  return cash+'<g font-family="monospace" font-size="12" font-weight="bold" letter-spacing="2" fill="#ffc676"><text x="243" y="150">NV • VAULT</text><text x="577" y="150">SECTOR 07</text></g><g class="beacon" fill="#fd4855"><circle cx="41" cy="44" r="6"/><circle cx="853" cy="44" r="6"/></g>'
 }
 
+function landscape(skin){
+ const wood=skin===15,jungle=skin===17
+ const rep=(n,fn)=>Array.from({length:n},(_,i)=>fn(i)).join('')
+ const group=(x,y,k,shape,turn=0,flip=1)=>'<g transform="translate('+x+' '+y+') rotate('+turn+') scale('+k*flip+' '+k+')">'+shape+'</g>'
+ const path=(p,c,s='none',w=1)=>'<path d="'+p+'" fill="'+c+'" stroke="'+s+'" stroke-width="'+w+'" stroke-linecap="round" stroke-linejoin="round"/>'
+ const dot=(x,y,r,c)=>'<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+c+'"/>'
+ const line=(p,c,w)=>path(p,'none',c,w)
+ const grad=(name,colors)=>'<linearGradient id="'+name+skin+'" x1="0%" y1="0%" x2="0%" y2="100%">'+colors.map((c,i)=>'<stop offset="'+100*i/(colors.length-1)+'%" stop-color="'+c+'"/>').join('')+'</linearGradient>'
+ const paint=name=>'url(#'+name+skin+')'
+ const sky=wood?['#091738','#274079','#409d90','#081f29']:jungle?['#063f51','#10b8ac','#ffdb71','#004042']:['#587bc4','#fb8491','#ffd58e','#fdaf6a']
+ let out='<defs>'+grad('sky',sky)+grad('wave',['#126389','#2dd4d6','#e2ffff'])+grad('sun',['#fff5b0','#ff9544'])+grad('stone',['#a87430','#ffdf94','#875224'])+'</defs><rect width="960" height="270" fill="'+paint('sky')+'"/>'
+ const glint=path('M0-7L1-1L5 0L1 1L0 7L-1 1L-5 0L-1-1Z','#fff2ab')
+ const bird=line('M-16 0Q-5-3 0 5Q5-3 16 0','#372442',2.6)
+ const leaf=(c,v)=>path('M0 0Q-12-52 75-76L74-51 64-43 72-44Q66-19 42-9L20-10 33-5Q15 1 0 0',c)+line('M0 0Q18-30 70-70M22-26L45-25M33-36L34-50M44-46L61-46',v,2)
+ const bloom=(c,s)=>rep(5,i=>group(0,0,1,path('M0 0C-34-18-14-42 0-33C17-42 29-19 0 0',c)+line('M0-2L0-21M0-2L-7-19M0-2L7-19',s,2),i*72))+dot(0,0,8,'#ffb32f')+line('M0 0Q10-13 22-13','#ffe984',3)+dot(22,-13,4,'#ffed91')
+ const palm=path('M0 0Q30-82-9-147Q20-78-14 0','#532941')+rep(7,i=>group(-4,-140,1,path('M0 0Q35-66 116-9L95-14 91-25 89-15 76-16 64-31 70-15 55-17 42-27 46-15Q20-13 0 0','#183848'),i*50-15))+dot(2,-137,7,'#ad4e3b')
+ if(wood){
+  out+=rep(58,i=>dot(i*67%960,i*41%99,0.6+i%3*.45,'#def4ff'))+dot(480,60,54,'#dbfff51f')+dot(480,60,44,'#cffffb3d')+dot(480,60,36,'#ffedb9')+dot(497,48,32,'#315470')
+  out+=path('M0 114L123 47L178 72L272 20L381 100L565 86L687 18L745 63L825 26L960 116V270H0','#183855')
+  out+=rep(48,i=>group(i*21,147,.42+(i*19%65)/100,path('M0-105L-26-52L-13-57L-32-26L-18-29L-42 0H42L18-29L32-26L13-57L26-52Z',i%2?'#0c3544':'#11504f')))
+  out+=path('M0 139Q306 97 529 153T960 130V270H0','#0b252b')
+  const trunk=path('M-16 268Q51 158 24 97Q9 30-7 0H157L81 18L181 34L260 5L211 42L113 50Q47 27 66 90Q78 142 44 185L122 233L57 219L98 270','#091c27')+line('M6 240Q45 143 37 86Q30 42 17 20M29 253Q54 181 53 131M57 44L119 39L167 43','#255448',4)+rep(7,i=>group(97+i*23,36,1,line('M0 0q-9 24 0 '+(21+i*17%44),'#658862',2)+group(0,20+i*17%44,.19,leaf('#557c50','#a9b961'),120)))
+  const antler=line('M0 5Q24-12 30-39L23-54M28-28L45-40L47-57M11-7L7-31M40-37L58-35M26-46L33-62','#f0c478',4)
+  const lantern=line('M0-45V0','#ffcb6e',2)+dot(0,14,24,'#ffb44425')+path('M0-5L11 6L6 26L0 32L-6 26L-11 6Z','#623f21','#ffcd63',2)+path('M0 1L7 7L0 26L-7 7Z','#fff69c')
+  for(const flip of [1,-1]){
+   const x=flip===1?0:960
+   out+=group(x,0,1,trunk+group(311,48,.85,lantern)+group(199,36,.65,lantern)+group(239,219,1,line('M-160 7Q-30-10 107 0L152-23','#c3974d',3)+rep(9,i=>group(-124+i*29,2,.48,glint,i*10))),0,flip)
+   out+=group(480,123,1,antler,0,flip)
+   out+=rep(10,i=>group(x+flip*(i*31+12),274,.55+(i%3)*.18,leaf(i%2?'#13625b':'#287661','#67a27d'),i%2?-26:28,flip))
+   out+=rep(5,i=>group(x+flip*(48+i*57),253,1+i%3*.28,line('M0 0Q4-11 0-22','#e5dcaa',5)+path('M-14-19Q-1-47 15-19Q0-14-14-19','#58cfe3','#c5ffff',1.8)+dot(1,-23,3,'#fff'),0,flip))
+  }
+  out+=rep(17,i=>'<g class="wisp">'+group(i*113%930+12,32+i*43%215,.55+i%4*.19,glint)+'</g>')
+ }else if(jungle){
+  out+=dot(480,52,48,'#ffec803d')+dot(480,52,35,paint('sun'))+path('M0 105L80 50L185 68L319 24L404 67L495 92L640 21L805 97L960 31V270H0','#186f6d')
+  out+=path('M0 38L225 88L351 45L404 67H555L635 35L719 90L960 32V270H0','#164344')
+  out+=path('M406 64Q434 70 550 64L591 256H356Z',paint('wave'))+'<g class="waterfall">'+rep(15,i=>line('M'+(411+i*9)+' 66l'+(i-7)*4+' 180','#c5ffff93',i%3+1))+'</g>'
+  out+=path('M0 184Q250 200 444 185T960 178V270H0','#06878a')+rep(18,i=>line('M'+(i*87%883)+' '+(182+i*21%81)+'h'+(20+i*7%80),'#b2f3de83',2))
+  const toucan=path('M0 0Q-19-51 14-50Q38-50 30-8L42 4L-4 4Z','#111c39')+path('M13-43Q34-45 26-9Q6-19 13-43','#fffac5')+path('M12-45Q-38-63-55-27Q-42-34 10-29Z','#ffb332')+path('M-33-46Q-51-42-55-27L-34-33Z','#f84d48')+dot(17,-39,6,'#38d4cb')+dot(17,-39,3,'#091729')
+  for(const f of [1,-1]){
+   const x=f===1?0:960
+   out+=group(x,0,1,group(118,164,.84,palm)+group(230,107,.53,palm)+line('M0 20Q144 117 301 62','#542c31',8)+group(281,64,1,toucan,0,-1),0,f)
+   out+=rep(11,i=>group(x+f*(i*33),261,.8+i%4*.23,leaf(['#005344','#24a269','#138469'][i%3],'#97db65'),i%2?-54:22,f))
+   out+=rep(4,i=>group(x+f*(34+i*83),220+i%2*20,1-i*.11,bloom(i%2?'#ff8b38':'#fa2961','#ffbe82'),i*34))
+   out+=rep(5,i=>group(x+f*(i*47+5),0,.77,leaf('#075642','#3daf65'),74+i*12,f))
+  }
+  out+='<g class="parrots">'+group(367,33,.8,bird)+group(396,24,.7,bird)+group(579,25,.86,bird)+'</g>'
+ }else{
+  out+=rep(6,i=>line('M'+(i*133+55)+' '+(21+i%3*13)+'h'+(86+i%4*11),'#fff2dc65',6))+dot(479,83,60,'#ffdf9844')+dot(479,83,44,'#fff4bf')
+  out+=path('M0 101H960V270H0Z',paint('wave'))+path('M0 84Q49 87 85 61T188 103H0M709 105Q775 62 852 86T960 66V106Z','#53476b')
+  out+=group(67,110,.78,palm)+group(844,106,.72,palm,0,-1)+group(903,103,.5,palm)
+  out+='<g class="sailing">'+group(668,91,.83,path('M-32 0H34L19 12H-17Z','#60364c')+path('M-26-6L-5-54V-6Z','#ffebce')+path('M0-6V-62L30-6Z','#fa5e42')+line('M-2-63V0','#432a43',2))+'</g>'
+  out+=rep(28,i=>line('M'+(i*173%912)+' '+(107+i*37%91)+'h'+(18+i*19%34),'#d0fffc95',2))
+  out+=path('M0 182Q144 155 331 210T705 199T960 178V270H0Z','#f7c37a')+'<g class="surf">'+path('M0 178Q144 151 331 206T705 195T960 174V144H0Z','#2abccc66')+line('M0 178Q144 151 331 206T705 195T960 174','#fff7db',8)+'</g>'
+  const umbrella=line('M0-52V12','#90483c',5)+path('M-59-43Q0-115 59-43Z','#ff5e43')+path('M-33-43Q-22-70 0-79Q22-70 33-43H13L0-79L-12-43Z','#fff8d3')
+  out+=group(122,241,1,umbrella,-17)+group(207,249,.63,umbrella,12)
+  out+=rep(5,i=>group(72+i*78,252-i%2*19,.7,path('M0-18L5-5L19-5L7 4L10 17L0 8L-11 15L-7 3L-18-5L-5-5Z','#f57b4b','#fff8d4',2),i*34))
+  out+=rep(3,i=>group(764+i*42,246,.82,path('M0 0Q-30-45 0-103Q30-45 0 0',i%2?'#fbf2bf':'#df5270','#71465c',2)+line('M-11-43L12-58M-11-31L13-46','#27bac1',6),i*8+8))
+  out+='<g class="gulls">'+group(259,33,.86,bird)+group(296,49,.73,bird)+group(343,37,1,bird)+'</g>'
+ }
+ return '<svg class="scenery" viewBox="0 0 960 270" preserveAspectRatio="none" aria-hidden="true">'+out+'</svg>'
+}
+
 function scenery(skin){
+ if([15,17,18].includes(skin))return landscape(skin)
  if(skin<15)return ''
  const forest=skin===15
  const trees=Array.from({length:34},(_,i)=>{
@@ -259,6 +421,7 @@ function graphic(m,players){
  return '<div class="scorebug skin'+m.layout.skin+'">'+scenery(m.layout.skin)+side(idx,0)+'<div class="emblem"><img src="/logo.png" alt="NV"></div>'+side(1-idx,1)+'<div class="bugtime">'+clockTag(m)+'</div></div>'
 }
 function paint(){
+ statPaint()
  document.querySelectorAll('.club').forEach(el=>{
   const c=el.dataset.color
   el.style.setProperty('--club',c)
@@ -277,6 +440,102 @@ function setup(){
  (chosen?'<article id="choose"><h3>2 · Choose a live or newly paired match</h3><select id="pickMatch"><option value="">Select a match</option>'+d.live.map(m=>'<option value="'+m.id+'" '+(m===match?'selected':'')+'>'+title(m)+'</option>').join('')+'</select>'+(d.live.length?'':'<p>No current matches. Start a game in Moderation or refresh after a pair queues.</p>')+
  (match?'<form data-action="setup" data-id="'+match.id+'"><h3>3 · Assign sides</h3><label>Home <select name="home" required><option value="">Select home</option>'+opts+'</select></label><label>Away <select name="away" required><option value="">Select away</option>'+opts+'</select></label><button class="finish">Enter Scorehall</button></form>':'')+'</article>':'')
 }
+function metrics(c0,c1,pp0){
+ const pp=[pp0,Math.round((100-pp0)*100)/100]
+ const chances=[c0,c1],xp=chances.map((c,i)=>c*pp[i]/100)
+ const share=(a,b)=>a+b===0?0.5:a/(a+b)
+ const first=50*share(xp[0],xp[1])+25*share(c0,c1)+pp0/4
+ return {chances,pp,xp,momentum:[first,100-first]}
+}
+const statNames={chances:'Chances',pp:'Point Possession',xp:'xP',momentum:'Momentum',graph:'Graph',h2h:'Head-to-Head',form:'Player form'}
+const pct=n=>Number(n.toFixed(2))+'%'
+const xpText=n=>(Math.round((n+1e-10)*100)/100).toFixed(2)
+function facts(m,players){
+ const stats=m.stats||{chances:[0,0],pp:50,show:{},samples:[]}
+ const values=metrics(...stats.chances,stats.pp)
+ const h=m.ids.indexOf(m.layout.home)
+ return [h,1-h].map((k,i)=>{
+  const p=players[k]
+  return {p,k,name:esc(p.alias||p.name||p.display),color:sideColor(m,p,i),chances:values.chances[k],pp:values.pp[k],xp:xpText(values.xp[k]),momentum:Math.round((i?10000-Math.round(values.momentum[h]*100):values.momentum[h]*100))/100}
+ })
+}
+function plot(m,pair,compact=false){
+ const samples=m.stats?.samples||[]
+ const [a,b]=pair
+ const raw=[[0,0,0,50],...samples]
+ const last=raw.at(-1)[0],ordered=last>0&&raw.every((x,i)=>!i||x[0]>=raw[i-1][0])
+ const W=720,H=212,left=24,right=696,mid=103
+ const coord=(t,i)=>left+(right-left)*(ordered?t/last:i/Math.max(1,raw.length-1))
+ const data=raw.map(([t,c0,c1,pp],i)=>{
+  const v=metrics(c0,c1,pp)
+  const mm=v.momentum[a.k]
+  return {x:coord(t,i),y:mid-(mm-50)*1.6,tip:clock(Math.floor(t/1000))+' · '+a.name+' '+mm.toFixed(2)+'% / '+b.name+' '+(100-mm).toFixed(2)+'%'}
+ })
+ const id=compact?'air':'desk'
+ const path=data.map((v,i)=>(i?'L':'M')+v.x.toFixed(2)+' '+v.y.toFixed(2)).join('')
+ const lineColor=i=>pair[i].color
+ const ticks=Array.from({length:5},(_,i)=>{
+  const x=left+(right-left)*i/4
+  const label=ordered?clock(Math.round(i*last/4000)):''
+  return '<path d="M'+x+' 16V182" stroke="#64718a" stroke-dasharray="3 5" opacity=".42"/><text x="'+x+'" y="204" text-anchor="'+(i===0?'start':i===4?'end':'middle')+'">'+label+'</text>'
+ }).join('')
+ const goals=(m.goals||[]).filter(g=>ordered&&g.at!=null&&g.at*1000<=last).map(g=>{
+  const x=coord(g.at*1000,0),y=g.side===a.k?15:180
+  return '<g><title>'+clock(g.at)+' · +'+g.count+'</title><path d="M'+x+' '+mid+'V'+y+'" stroke="#ffffff70" stroke-dasharray="2 3"/><circle cx="'+x+'" cy="'+y+'" r="7" stroke="white" fill="'+lineColor(g.side===a.k?0:1)+'"/><path stroke="white" stroke-width="2" d="M'+(x-3)+' '+y+'h6M'+x+' '+(y-3)+'v6"/></g>'
+ }).join('')
+ const colors=[a,b].map((x,i)=>'<linearGradient id="'+id+i+'" x1="0" x2="0" y1="'+(i?1:0)+'" y2="'+(1-i)+'"><stop stop-color="'+x.color+'" stop-opacity=".95"/><stop offset="1" stop-color="'+x.color+'" stop-opacity=".35"/></linearGradient><clipPath id="'+id+'cut'+i+'"><rect width="720" height="103" y="'+(i?mid:0)+'"/></clipPath>').join('')
+ const curves=[0,1].map(i=>'<g clip-path="url(#'+id+'cut'+i+')"><path d="'+path+'V'+mid+'H24Z" fill="url(#'+id+i+')"/><path d="'+path+'" stroke="'+lineColor(i)+'" fill="none" stroke-width="3" stroke-linejoin="round"/></g>').join('')
+ const markers=data.map((v,i)=>'<circle cx="'+v.x+'" cy="'+v.y+'" r="'+(i===data.length-1?5:3)+'" fill="#fff" opacity="'+(i===data.length-1?1:.52)+'" data-pulse="'+v.tip+'"><title>'+v.tip+'</title></circle>').join('')
+ return '<div class="pulse"><div class="split"><strong>Match momentum</strong><small>'+(ordered?'MATCH TIME':'UPDATE ORDER')+'</small></div><div class="legend"><span><i data-tone="'+a.color+'"></i> ↑ '+a.name+' · '+a.momentum.toFixed(2)+'%</span><span>'+b.momentum.toFixed(2)+'% · '+b.name+' ↓ <i data-tone="'+b.color+'"></i></span></div><svg viewBox="0 0 '+W+' '+H+'" aria-label="Home momentum above 50 percent, away below"><defs>'+colors+'</defs>'+ticks+curves+'<path d="M24 103H696" stroke="#e9ebff" opacity=".65"/>'+goals+markers+(!ordered?'<text x="24" y="204">Start</text><text x="696" y="204" text-anchor="end">'+samples.length+' updates</text>':'')+(!samples.length?'<text x="360" y="88" text-anchor="middle">Balanced · waiting for the first update</text>':'')+'</svg>'+(!compact?'<output id="pulseTip">'+data.at(-1).tip+'</output>':'')+'</div>'
+}
+function airStats(m,players){
+ const show=m.stats?.show||{}
+ if(!Object.values(show).some(Boolean))return ''
+ const sides=facts(m,players)
+ const names=sides.map(s=>'<strong><i data-tone="'+s.color+'"></i> '+s.name+'</strong>')
+ const fmt=(p,key)=>key==='pp'?pct(p.pp):key==='momentum'?p.momentum.toFixed(2)+'%':p[key]
+ return '<div class="airStats">'+(Object.keys(show).some(k=>k!=='graph'&&k!=='h2h'&&k!=='form'&&show[k])?'<div class="airRow">'+names[0]+'<small>LIVE STATS</small>'+names[1]+'</div>':'')+
+ ['chances','pp','xp','momentum'].filter(k=>show[k]).map(k=>'<div class="airRow"><b>'+fmt(sides[0],k)+'</b><span>'+statNames[k]+'</span><b>'+fmt(sides[1],k)+'</b></div>').join('')+(show.form?formStrip(m,sides):'')+(show.h2h?rivalry(m,sides,true):'')+(show.graph?plot(m,sides,true):'')+'</div>'
+}
+function statsDesk(m,players){
+ const sides=facts(m,players)
+ const [a,b]=sides
+ const disabled=m.breaking||m.checking?'disabled':''
+ const controls='<div class="show9"><small>OBS · Click to show, double-click to hide</small>'+Object.entries(statNames).map(([field,title])=>'<button type="button" aria-pressed="'+!!m.stats?.show?.[field]+'" data-air="'+field+'">'+(field==='graph'?'Match Momentum graph':title)+'</button>').join('')+'</div>'
+ const cell=(s,i)=>'<div class="statSide"><div class="idline">'+avatar(s.p)+'<div><small>'+(i?'AWAY':'HOME')+'</small><strong>'+s.name+'</strong></div></div><div class="chanceLine"><span>Chances <b>'+s.chances+'</b></span><button type="button" data-chance="'+s.k+'" '+disabled+'>+1 Chance</button></div><label>Point Possession <span><input aria-label="'+(i?'Away':'Home')+' point possession" type="number" step="0.01" value="'+s.pp+'" min="0" max="100" data-pos="'+s.k+'" '+disabled+'>%</span></label><div class="xprow">Expected points <strong>'+s.xp+' xP</strong></div>'+controls+'</div>'
+ return '<div class="statSides">'+cell(a,0)+cell(b,1)+'</div><div class="posMeter"><i data-tone="'+a.color+'" data-share="'+a.pp+'"></i><i data-tone="'+b.color+'" data-share="'+b.pp+'"></i></div>'+plot(m,sides)+'<details class="math"><summary>How these stats work</summary><p>xP = chances × possession ÷ 100. This index uses one point per opportunity and is not a calibrated prediction. Momentum combines xP share (50%), chance share (25%) and possession (25%). When a total is zero its share is split equally.</p></details>'
+}
+function statPaint(){
+ document.querySelectorAll('[data-tone]').forEach(x=>{x.style.backgroundColor=x.dataset.tone;if(x.dataset.share)x.style.width=x.dataset.share+'%'})
+}
+let statQueue=Promise.resolve()
+function commitStat(body){
+ const id=query.get('id')
+ statQueue=statQueue.then(async()=>{
+  while(busy)await new Promise(r=>setTimeout(r,60))
+  const m=d.live.find(x=>x.id===id)
+  if(m)await refresh({...body,match:id,version:m.version})
+ }).catch(e=>$('#error').textContent=e.message)
+}
+document.addEventListener('pointerover',e=>{if(e.target.dataset?.pulse&&$('#pulseTip'))$('#pulseTip').textContent=e.target.dataset.pulse})
+function editPossession(input,send){
+ if(!input.value||!input.checkValidity()){
+  if(send)input.reportValidity()
+  return
+ }
+ const k=Number(input.dataset.pos),n=Number(input.value)
+ const other=document.querySelector('[data-pos="'+(1-k)+'"]')
+ other.value=Math.round((100-n)*100)/100
+ if(send)return commitStat({action:'possession',side:k,value:n})
+ const m=d.live.find(x=>x.id===query.get('id'))
+ const draft={...m,stats:{pp:k?100-n:n,chances:m.stats?.chances||[0,0]}}
+ facts(draft,m.ids.map(user)).forEach((s,i)=>{
+  document.querySelectorAll('.xprow strong')[i].textContent=s.xp+' xP'
+  document.querySelectorAll('.posMeter i')[i].style.width=s.pp+'%'
+ })
+}
+
+
 function scorehall(){
  if(!d.admin)return 'Moderator sign-in required.'
  const m=d.live.find(x=>x.id===query.get('id'))
@@ -286,10 +545,11 @@ function scorehall(){
   return setup()
  }
  const ids=[m.layout.home,m.ids.find(id=>id!==m.layout.home)]
- return '<div class="split"><h2>Scorehall</h2><a href="/scorehall">Change template or sides ↗</a></div><div class="stage">'+graphic(m,m.ids.map(user))+'</div>'+bulletin(m,m.ids.map(user))+
- '<div class="quick">'+ids.map(id=>'<button class="finish" data-action="quick" data-side="'+m.ids.indexOf(id)+'">+1 · '+label(user(id))+'</button>').join(m.started||m.breaking?clockTag(m):'<button data-id="'+m.id+'" data-action="timer">Start timer</button>')+'</div>'+eventControls(m,ids)+'<div class="split">'+broadcast(m)+'</div>'+
+ const players=m.ids.map(user)
+ return '<div class="shell9"><div class="split head9"><div><small>NV / SCOREHALL</small><h2>'+esc(m.name)+'</h2></div><div>'+broadcast(m)+' · <a href="/scorehall">Template & sides ↗</a></div></div><div class="desk9"><div class="control9"><div class="stage">'+graphic(m,m.ids.map(user))+'</div>'+bulletin(m,players)+
+ '<div class="quick">'+ids.map(id=>'<button class="finish" data-action="quick" data-side="'+m.ids.indexOf(id)+'">+1 · '+label(user(id))+'</button>').join(m.started||m.breaking?clockTag(m):'<button data-id="'+m.id+'" data-action="timer">Start timer</button>')+'</div>'+eventControls(m,ids)+'<details><summary>Broadcast colors</summary>'+
  '<form class="split" data-action="palette" data-id="'+m.id+'">'+ids.map((id,i)=>'<label>'+(i?'Away':'Home')+' · '+label(user(id))+' <input type="color" name="'+id+'" value="'+sideColor(m,user(id),i)+'"></label>').join('')+'<button>Apply colors</button><button type="button" data-action="restore">Use player colors</button></form>'+
- editor(m)+'<details><summary>All moderator controls</summary>'+staffPage(m.id)+accessPanel()+'</details>'
+ '</details></div><div class="analysis9">'+statsDesk(m,players)+'</div></div><details class="air"><summary>OBS preview with selected statistics</summary>'+airStats(m,players)+'</details><details id="resultDesk"><summary>Score corrections, goal time & final RP</summary>'+editor(m)+'</details><details><summary>All moderator controls</summary>'+staffPage(m.id)+accessPanel()+'</details></div>'
 }
 
 function overlay(){
@@ -298,9 +558,17 @@ function overlay(){
  if(g)overlay.latest=Math.max(overlay.latest||0,g.stamp)
  animated=g?.id
  initialized=true
- return graphic(m,d.players)+(bulletin(m,d.players)||(fresh?'<div class="goal">GOAL! · '+esc(d.players[g.side].display)+'</div>':''))
+ return graphic(m,d.players)+(bulletin(m,d.players)||(fresh?'<div class="goal">GOAL! · '+esc(d.players[g.side].display)+'</div>':''))+airStats(m,d.players)
 }
 function tick(){
+ document.querySelectorAll('.reel').forEach(el=>{
+  const index=Math.floor(time()/5000)%el.children.length
+  if(el.dataset.index!==String(index)){
+   if(el.dataset.index)el.children[el.dataset.index].hidden=true
+   el.children[index].hidden=false
+   el.dataset.index=index
+  }
+ })
  if(hall&&$('#closing')&&!$('#closing .flash')){query.delete('id');chosen=0;picked='';render();return}
  if(obs&&d?.match?.closed&&time()>=d.match.closed+12000){screenEl.innerHTML='';return}
  document.querySelectorAll('[data-until]').forEach(x=>{if(+x.dataset.until&&time()>=+x.dataset.until)x.remove()})
@@ -308,19 +576,23 @@ function tick(){
  const el=$('#game'),m=d?.match
  if(!el||!m?.reveal||m.link)return
  const left=m.reveal-time()
- if(left>4000)el.textContent='Match found'
- else if(left>0)el.textContent=d.pool[Math.floor((4000-left)/110)%d.pool.length]||'Drawing…'
+ if(left>5000)el.textContent='Match found'
+ else if(left>0)el.textContent=d.pool[Math.floor((5000-left)/110)%d.pool.length]||'Drawing…'
  else if(!busy&&spin!==m.id){spin=m.id;refresh()}
 }
 function render(){
+ document.body.classList.toggle('wide9',hall&&!!query.get('id'))
  if(obs){screenEl.innerHTML=overlay();paint();tick();return}
  $('nav a[href="/scorehall"]').hidden=!d.admin
+ const mail=$('nav a[href="/mailbox"]')
+ mail.hidden=!d.me
+ mail.textContent='Mailbox'+(d.unread?' ('+d.unread+')':'')
  const a=$('nav a[href="/moderation"]'),r=$('nav a[href="/requests"]')
  a.hidden=r.hidden=!d.admin
  r.textContent='Requests ('+d.requests+')'
  $('#account').innerHTML=(d.demo?'<a href="/login?other">Demo P2</a> ':'')+(d.me?profile(d.me)+' <button data-action="logout">Sign out</button>'+switcher():'<a href="/login">Link Roblox ↗</a>')
  if(page==='/matches'&&$('#list'))$('#list').innerHTML=filtered()
- else screenEl.innerHTML=({'/chat':chatPage,'/scorehall':scorehall,'/profile':profilePage,'/matches':matches,'/leaderboard':board,'/moderation':staffPage,'/requests':accessPanel}[page]||play)()
+ else screenEl.innerHTML=({'/mailbox':mailbox,'/chat':chatPage,'/scorehall':scorehall,'/profile':profilePage,'/matches':matches,'/leaderboard':board,'/moderation':staffPage,'/requests':accessPanel}[page]||play)()
  paint();wheel();tick();if($('#thread'))$('#thread').scrollTop=$('#thread').scrollHeight
 }
 async function refresh(body){
@@ -335,6 +607,10 @@ async function refresh(body){
   const response=await fetch('/api?'+args,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
   const next=await response.json()
   if(next.error)throw Error(next.error)
+  if(body?.action==='readOne'){
+   const letter=d.mail.find(x=>x.id===body.id)
+   if(letter)return location.assign(letter.url)
+  }
   if(body?.action==='setup')return location.assign('/scorehall?id='+body.match)
   if(['logout','switch'].includes(body?.action))return location.assign('/ranked')
   $('#error').textContent=''
@@ -342,7 +618,7 @@ async function refresh(body){
   delete next.now
   if(page==='/ranked'&&next.match?.reveal){
    const m=next.match,key='draw-'+m.id
-   if(m.reveal>m.time&&!m.link&&!sessionStorage.getItem(key))sessionStorage.setItem(key,String(time()+5000))
+   if(m.reveal>m.time&&!m.link&&!sessionStorage.getItem(key))sessionStorage.setItem(key,String(time()+6000))
    const end=Number(sessionStorage.getItem(key))
    if(end>time()){
     m.reveal=end
@@ -362,10 +638,20 @@ async function refresh(body){
   if(last===hash&&!body)return
   if(!body&&d&&page==='/profile'&&$('input[type=file]')?.files.length)return
   if(!body&&d&&!obs&&['/ranked','/profile'].includes(page)&&document.activeElement?.closest('form'))return
+  const preserve=hall&&query.get('id')&&d&&next.live?.some(m=>m.id===query.get('id'))
+  const saved=preserve?Array.from(document.querySelectorAll('.shell9 details'),x=>x.open):[]
+  const drafts=preserve?Array.from(document.querySelectorAll('#resultDesk input'),x=>[x.name,x.value,x.defaultValue]):[]
   d=next
   render()
+  if(preserve){
+   document.querySelectorAll('.shell9 details').forEach((el,i)=>el.open=!!saved[i])
+   for(const [name,value,old] of drafts){
+    const el=document.querySelector('#resultDesk input[name="'+name+'"]')
+    if(el&&value!==old&&(!name.startsWith('s')||old===el.defaultValue)&&name!=='at')el.value=value
+   }
+  }
   last=hash
-  if(body&&staff){$('#notice').textContent='Saved';setTimeout(()=>$('#notice').textContent='',2500)}
+  if(body&&staff&&!['chance','possession','visibility'].includes(body.action)){$('#notice').textContent='Saved';setTimeout(()=>$('#notice').textContent='',2500)}
  }catch(e){
   $('#error').textContent=e.message
   if(!d||e.message.includes('revoked')){screenEl.innerHTML='';$('#account').innerHTML='<button data-action="logout">Sign out</button>'}
@@ -409,12 +695,32 @@ document.onsubmit=e=>{
  }else if(action==='create')refresh({action,ids:[v.p0,v.p1],name:v.name})
  else refresh({action,...v})
 }
+const pendingAir=new Map()
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.hasAttribute('data-pos'))e.target.blur()})
 document.onclick=async e=>{
  const t=e.target.closest('button')
  if(!t)return
+ if(t.dataset.report){
+  h2hOpen=t.dataset.report==='h2h'
+  render()
+  if(t.dataset.report==='events')$('#events').scrollIntoView()
+  return
+ }
+ if(t.dataset.air){
+  const field=t.dataset.air,twice=e.detail>=2||pendingAir.has(field)
+  clearTimeout(pendingAir.get(field))
+  pendingAir.delete(field)
+  const send=show=>commitStat({action:'visibility',field,show})
+  if(twice)return send(false)
+  if(!e.detail)return send(t.getAttribute('aria-pressed')!=='true')
+  pendingAir.set(field,setTimeout(()=>{pendingAir.delete(field);send(true)},350))
+  return
+ }
+ if(t.dataset.chance!=null)return commitStat({action:'chance',side:Number(t.dataset.chance)})
  const {action,id,side,copy}=t.dataset
  if(action==='leaveGroup')return refresh({action,room:roomId})
  if(t.dataset.end){
+  $('#resultDesk').open=true
   const form=document.querySelector('form[data-action=score]')
   for(const field of form.querySelectorAll('input[name^=r]'))if(!field.value)field.value='0'
   if(!form.reportValidity())return
@@ -462,9 +768,18 @@ document.onclick=async e=>{
  refresh({action,id})
 }
 document.oninput=e=>{
+ if(e.target.dataset.pos!=null)return editPossession(e.target,false)
  if(e.target.id==='search'){search=e.target.value;limit=20;$('#list').innerHTML=filtered()}
 }
 document.onchange=e=>{
+ if(e.target.dataset.pos!=null)return editPossession(e.target,true)
+ if(e.target.dataset.show)return commitStat({action:'visibility',field:e.target.dataset.show,show:e.target.checked})
+ if(e.target.id==='period'||e.target.id==='rpMode'){
+  if(e.target.id==='period')range=Number(e.target.value)
+  else rpMode=e.target.value
+  $('#progress').outerHTML=progress()
+  return
+ }
  if(e.target.id==='pickMatch'){picked=e.target.value;render();$('#choose').scrollIntoView({block:'center'});return}
  if(e.target.id==='tier'){tier=e.target.value;limit=20;$('#list').innerHTML=filtered()}
  if(e.target.id==='manage')$('#managePanel').innerHTML=e.target.value?$('#forms').content.querySelector('#manage'+e.target.value).innerHTML:''
@@ -475,3 +790,4 @@ refresh()
 if(staff)setInterval(()=>{if(d?.admin)fetch('/api?presence=1').catch(()=>{})},25000)
 setInterval(tick,60)
 setInterval(()=>{if(!staff||!d?.admin||page==='/requests'||(hall&&!picked&&!query.get('id'))||(!hall&&!document.querySelector('details[open]')&&!document.querySelector('form[data-action=score],form[data-action=adjust]')))refresh()},obs?750:page==='/ranked'?1000:3500)
+
