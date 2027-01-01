@@ -26,9 +26,23 @@ test('two sessions complete five matches',async t=>{
   assert.deepEqual(match,(await call(a)).match)
   assert.ok([1,3].includes(match.rounds))
   assert.ok(!JSON.stringify(await call('')).includes(match.link))
-  const result={action:'resolve',match:match.id,winner:'102',values:{102:12,2341072508:3}}
+  const partial={action:'live',match:match.id,line:[2,2]}
+  assert.ok((await call(b,partial)).error)
+  const pending=await call(a,partial)
+  assert.equal(pending.me.games,i)
+  assert.deepEqual(pending.match.line,[2,2])
+  const feed=async()=>await (await fetch(url+'/api?feed=1')).json()
+  assert.ok(!JSON.stringify(await feed()).includes(match.link))
+  assert.deepEqual((await feed()).live[0].line,[2,2])
+  const result={action:'resolve',match:match.id,line:[0,4],version:1,values:{102:12,2341072508:3}}
   assert.ok((await call(b,result)).error)
+  assert.ok((await call(a,{...result,version:0})).error)
   assert.equal((await call(a,result)).me.games,i+1)
+  assert.deepEqual((await feed()).played[0].line,[0,4])
  }
+ await call(a,{action:'join'})
+ const {match}=await call(b,{action:'join'})
+ const done=await call(a,{action:'resolve',match:match.id,line:[4,0],values:{2341072508:32,102:-17}})
+ assert.deepEqual(done.history[0].scores,[[300,332],[1200,1183]])
  assert.equal((await call('')).board[0].id,'102')
 })

@@ -68,7 +68,7 @@ async function pair(){
  ids.forEach(id=>queue.delete(id))
 }
 const view=p=>({...p,...rating(p)})
-async function api(u,b){
+async function api(u,b,feed=false){
  if(!db){
   const initial=await cloud()
   if(missing&&!demo){
@@ -80,7 +80,7 @@ async function api(u,b){
   }else db=initial
  }
  const id=u?.id,admin=mods.includes(id)
- if(u&&db.players[id]?.name!==u.name)await save(d=>{d.players[id]??=player(id,u.name);d.players[id].name=u.name})
+ if(u&&(db.players[id]?.name!==u.name||u.picture&&db.players[id]?.picture!==u.picture))await save(d=>{d.players[id]??=player(id,u.name);d.players[id].name=u.name;if(u.picture)d.players[id].picture=u.picture})
  if(b){
   check(u,'Link Roblox first')
   if(b.action==='join'){
@@ -88,7 +88,7 @@ async function api(u,b){
    check(!active(id),'Match already running')
    queue.set(id,Date.now())
   }else if(b.action==='leave')queue.delete(id)
-  else if(b.action==='resolve')await save(d=>resolve(d,b,id))
+  else if(b.action==='resolve'||b.action==='live')await save(d=>resolve(d,b,id))
   else if(b.action==='adjust'){
    check(admin,'Moderators only')
    const p=db.players[b.id]
@@ -104,6 +104,8 @@ async function api(u,b){
  if(queue.has(id)){queue.set(id,Date.now());await pair()}
  const expand=m=>({...m,players:m.ids.map(i=>view(db.players[i]))})
  const match=active(id)
+ const summary=m=>({name:m.name,rounds:m.rounds,time:m.time,closed:m.closed,line:m.line,scores:m.scores,winner:m.winner,players:m.ids.map(i=>({id:i,name:db.players[i].name}))})
+ if(feed)return {demo,admin,icons,ranks,me:u&&view(db.players[id]),live:db.active.map(summary),played:db.history.filter(m=>m.ids.includes(m.winner)).map(summary)}
  return {demo,admin,icons,ranks,configured:!!games.length,me:u&&view(db.players[id]),queued:queue.has(id),match:match&&expand(match),
  board:Object.values(db.players).filter(p=>p.points!==null).sort((a,b)=>b.points-a.points||a.name.localeCompare(b.name)).map(view),
  history:db.history.filter(m=>admin||m.ids.includes(id)).slice(0,30).map(expand),
@@ -132,12 +134,12 @@ http.createServer(async(req,res)=>{
   if(path==='/privacy'||path==='/terms'){
    res.setHeader('Content-Type','text/plain; charset=utf-8')
    return res.end((path==='/privacy'?
-    'NV Ranked | Privacy\n\nWe use Roblox login to verify your user ID and username. We store these with your ranking, results and match assignments in the NV Roblox experience. Placed players appear on a public leaderboard with their username, ID, wins, games, rank and points. Participants and moderators can see match details. We keep player records for the season and the latest 500 results or adjustments. Render hosts the service. Login cookies last up to 24 hours. Sign out to end your session. Contact us for access, corrections or deletion.':
+    'NV Ranked | Privacy\n\nWe use Roblox login to verify your user ID and username. We store these with your ranking, results and match assignments in the NV Roblox experience. Placed players appear on a public leaderboard with their username, ID, wins, games, rank and points. Player names, live scores, results and RP changes are public. We store the Roblox avatar URL for match portraits. Private links are shown to participants and moderators. We keep player records for the season and the latest 500 results or adjustments. Render hosts the service. Login cookies last up to 24 hours. Sign out to end your session. Contact us for access, corrections or deletion.':
     'NV Ranked | Terms\n\nUse your own Roblox account and follow Roblox rules. Keep private server links private. Play the displayed round count fairly. Moderators decide placements, results, point changes and disputes. Rankings have no cash value. Service may be interrupted. NV Ranked is independent of Roblox. Contact us to appeal a result.')+'\n\nContact: '+(E.CONTACT||'Contact the NV Battles experience owner.'))
   }
   if(badges.has(path)){res.setHeader('Content-Type','image/png');return res.end(badges.get(path))}
   if(path==='/health')return res.end('ok '+build+' '+storageState)
-  if(['/','/ranked','/leaderboard','/moderation','/style.css','/app.js'].includes(path)){
+  if(['/','/ranked','/leaderboard','/matches','/moderation','/style.css','/app.js'].includes(path)){
    res.setHeader('Content-Type',(path.endsWith('.js')?'text/javascript':path.endsWith('.css')?'text/css':'text/html')+'; charset=utf-8')
    return res.end(files[path.slice(1)]||files['index.html'])
   }
@@ -158,7 +160,7 @@ http.createServer(async(req,res)=>{
    const info=await fetch(oauth+'userinfo',{headers:{Authorization:'Bearer '+(await t.json()).access_token}})
    const p=await info.json()
    check(info.ok&&/^\d+$/.test(p.sub)&&p.preferred_username,'Roblox profile unavailable')
-   return login({id:String(p.sub),name:p.preferred_username})
+   return login({id:String(p.sub),name:p.preferred_username,picture:/^https:\/\/([a-z0-9-]+\.)*rbxcdn\.com\//i.test(p.picture)?p.picture:''})
   }
   check(path==='/api')
   let b
@@ -170,7 +172,7 @@ http.createServer(async(req,res)=>{
    if(b.action==='logout'){sessions.delete(sid);queue.delete(u?.id);cookie('nv','',0);return res.end('{}')}
   }else check(req.method==='GET')
   check(demo||E.ROBLOX_API_KEY,'Connect Roblox DataStore in Render to enable ranked.')
-  const op=tail.then(()=>api(u,b))
+  const op=tail.then(()=>api(u,b,q.get('feed')==='1'))
   tail=op.catch(()=>{})
   res.setHeader('Content-Type','application/json')
   res.end(JSON.stringify(await op))

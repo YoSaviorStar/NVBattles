@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {resolve,mods,player,rating,ranks} from './rules.js'
 test('placements, permissions, carry, relegation, uncapped RP and void',()=>{
  const db={players:{a:player('a','A'),b:player('b','B')},active:[],history:[]}
- const run=(a,b,winner='a',mod=mods[0])=>resolve(db,{match:'m',winner,values:{a,b}},mod)
+ const run=(a,b,winner='a',mod=mods[0])=>resolve(db,{match:'m',line:[4,0],winner,values:{a,b}},mod)
  function match(){db.active.push({id:'m',ids:['a','b'],link:'secret'})}
  match();assert.throws(()=>run(0,0,'a','999'));run(0,0,'void')
  for(let i=0;i<4;i++){match();run()}
