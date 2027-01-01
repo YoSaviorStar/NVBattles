@@ -11,7 +11,18 @@ export function resolve(db,b,mod){
  check(mods.includes(mod),'Moderators only')
  const m=db.active.find(x=>x.id===b.match)
  check(m,'Match already closed')
- check(b.winner==='void'||m.ids.includes(b.winner))
+ check((m.version??0)===(b.version??0),'Score changed. Refresh matches before posting.')
+ if(b.winner!=='void'||b.action==='live'){
+  const line=b.line
+  check(Array.isArray(line)&&line.length===2&&line.every(n=>Number.isSafeInteger(n)&&n>=0),'Enter two whole scores, zero or higher.')
+  if(b.action==='live'){
+   m.line=[...line]
+   m.version=(m.version??0)+1
+   return
+  }
+  check(line[0]!==line[1],'A final result needs a winner.')
+  b.winner=m.ids[line[0]>line[1]?0:1]
+ }
  const changes=m.ids.map(id=>{
   const p={...db.players[id]},before=p.points
   if(b.winner!=='void'){
@@ -31,6 +42,6 @@ export function resolve(db,b,mod){
  for(const {p} of changes)db.players[p.id]=p
  db.active.splice(db.active.indexOf(m),1)
  const {link,...info}=m
- db.history.unshift({...info,winner:b.winner,mod,closed:Date.now(),scores:changes.map(({p,before})=>[before,p.points])})
+ db.history.unshift({ ...info,...(b.winner==='void'?{}:{line:b.line}),winner:b.winner,mod,closed:Date.now(),scores:changes.map(({p,before})=>[before,p.points])})
  db.history.length=Math.min(500,db.history.length)
 }
