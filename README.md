@@ -18,7 +18,7 @@ Standalone Node 24 website for NV Battles. No home server or running Studio sess
 
 ## 3. Connect Roblox storage
 1. Sign in at https://create.roblox.com/dashboard/credentials with permission to manage NV Battles. Under API Keys create a dedicated key for the experience. Use universe 10798573852. The starting place 93867730057303 is a different ID.
-2. Under Data Stores grant the equivalents of universe-datastores.objects:read, universe-datastores.objects:update and universe-datastores.control:create. Restrict to NVRankedV1 where supported. Allow Render's outbound IP ranges from the service's Connect menu if configuring IP restrictions. Copy the key privately.
+2. Under Data Stores grant the equivalents of universe-datastores.objects:read, universe-datastores.versions:read, universe-datastores.objects:update and universe-datastores.control:create. Restrict to NVRankedV1 where supported. Allow Render's outbound IP ranges from the service's Connect menu if configuring IP restrictions. Copy the key privately.
 3. Render calls Open Cloud directly. The first successful account registration writes NVRankedV1, global scope, key season1. No Luau script, Studio API toggle or in-game HTTP setting is required. Do not edit that key from another server while the service is running.
 4. Reference https://create.roblox.com/docs/cloud/guides/data-stores
 
@@ -52,7 +52,7 @@ The draw chooses uniformly among game names with a free link, then a link for th
 2. Sign in as 2341072508, 1861837970 or 3827806613. Open /moderation and refresh matches to load new ones. Select winner and post. Void cancels without credit. On each player's fifth completed match select Bronze IV through Platinum I, starting at 0 RP. Earlier games count toward placement only.
 3. After placement enter signed whole RP per player, e.g. 25 and -15. Every 100 promotes, negative balances relegate, Bronze I floors at zero. Nightmare carries all surplus with no gameplay cap. Manual changes use target division and RP after match closure. Results are final so verify winner before posting. Manual RP edits do not undo win counts.
 4. Check /leaderboard and restart Render to verify storage. Sessions and waiting queues reset. Active matches, ranks and the last 500 results or adjustments persist. Re-link to resume. Queue requires the page to keep polling within 45 seconds. Moderator pages refresh manually to preserve form edits.
-5. Keep the icons folder and icons.json together in the repo. Unranked covers five placements. Bronze, Silver, Gold, Platinum, Diamond and Emerald each share one PNG across I–IV. Nightmare begins at 2,400 total points and displays all excess RP. Existing total points are preserved and displayed using this ladder.
+5. The eight icons are embedded in server.js. No separate icon files are required. Unranked covers five placements. Bronze, Silver, Gold, Platinum, Diamond and Emerald each share one PNG across I–IV. Nightmare begins at 2,400 total points and displays all excess RP. Existing total points are preserved and displayed using this ladder.
 6. Troubleshooting: /health checks the process only. For DataStore 403 check universe, permissions, IP restrictions and key expiry. For login errors check exact URL, app access and OAuth credentials. For an empty draw check GAMES_JSON and unresolved matches.
 
 ## Operating limits
