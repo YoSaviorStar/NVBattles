@@ -16,12 +16,30 @@ test('Approvals, queue, privacy, live goals, overlay, custom games and bans',asy
   const res=await fetch(url+'/api?'+q,{method:body?'POST':'GET',headers:{cookie,origin:'http://localhost:3000','content-type':'application/json'},body:body?JSON.stringify(body):undefined})
   return res.json()
  }
- for(const path of ['/logo.png','/verified.png','/matches','/obs','/requests','/profile'])assert.ok((await fetch(url+path)).ok)
+ const c=await login('?third')
+ const social=(cookie,body,room='')=>call(cookie,body,'page=/chat&room='+room)
+ await social(admin,{action:'friend',id:b})
+ assert.ok((await social(p)).social.incoming.includes(a))
+ const direct=(await social(p,{action:'accept',id:a})).chat.rooms[0].id
+ assert.ok((await social(c,{action:'send',text:'not allowed',room:direct})).error)
+ await social(admin,{action:'send',room:direct,text:'private'})
+ assert.equal((await social(p,null,direct)).chat.items[0].text,'private')
+ assert.equal((await social(c,null,direct)).chat.items.length,0)
+ await social(admin,{action:'friend',id:'103'})
+ await social(c,{action:'accept',id:a})
+ const group=(await social(admin,{action:'group',title:'Roster',members:[b,'103']})).chat.rooms[0].id
+ await social(p,{action:'send',text:'hello',room:group})
+ assert.equal((await social(c,null,group)).chat.items[0].text,'hello')
+ const linked=(await fetch(url+'/login?other',{headers:{cookie:admin},redirect:'manual'})).headers.get('set-cookie').split(';')[0]
+ assert.equal((await call(linked)).accounts.length,2)
+ const swapped=await fetch(url+'/api',{method:'POST',headers:{cookie:linked,origin:'http://localhost:3000','content-type':'application/json'},body:JSON.stringify({action:'switch',id:a})})
+ assert.equal((await call(swapped.headers.get('set-cookie').split(';')[0])).me.id,a)
+ for(const path of ['/windows','/chat','/spectrum.png','/warn.png','/logo.png','/verified.png','/matches','/obs','/requests','/profile'])assert.ok((await fetch(url+path)).ok)
  assert.equal((await call(p)).me.access,'pending')
  assert.ok((await call(p,{action:'join'})).error)
  await call(p,{action:'request',reason:'private text'})
  assert.ok(!JSON.stringify(await call()).includes('private text'))
- assert.equal((await call(admin,null,'page=/requests')).requests,1)
+ assert.equal((await call(admin,null,'page=/requests')).requests,2)
  await call(admin,{action:'approve',id:b})
  await call(p,{action:'alias',alias:'Winner'})
  await call(admin,{action:'join'})
@@ -41,6 +59,11 @@ test('Approvals, queue, privacy, live goals, overlay, custom games and bans',asy
  const picture=await fetch(url+photo.me.picture)
  assert.equal(picture.headers.get('content-type'),'image/webp')
  assert.equal((await call(p,{action:'photo',image:''})).me.custom,false)
+ const payload='UklGRuoDAABXRUJQVlA4WAoAAAAgAAAA/wEA/wEASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZWiAH4AABAAEAAAAAAABhY3NwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAA9tYAAQAAAADTLQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAlkZXNjAAAA8AAAACRyWFlaAAABFAAAABRnWFlaAAABKAAAABRiWFlaAAABPAAAABR3dHB0AAABUAAAABRyVFJDAAABZAAAAChnVFJDAAABZAAAAChiVFJDAAABZAAAAChjcHJ0AAABjAAAADxtbHVjAAAAAAAAAAEAAAAMZW5VUwAAAAgAAAAcAHMAUgBHAEJYWVogAAAAAAAAb6IAADj1AAADkFhZWiAAAAAAAABimQAAt4UAABjaWFlaIAAAAAAAACSgAAAPhAAAts9YWVogAAAAAAAA9tYAAQAAAADTLXBhcmEAAAAAAAQAAAACZmYAAPKnAAANWQAAE9AAAApbAAAAAAAAAABtbHVjAAAAAAAAAAEAAAAMZW5VUwAAACAAAAAcAEcAbwBvAGcAbABlACAASQBuAGMALgAgADIAMAAxADZWUDgg/AEAAFA6AJ0BKgACAAI+bTaZSaQjIqEgCACADYlpbuF3YRtACewD32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHrAAA/v/rAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='
+ await social(p,{action:'send',text:'',room:direct,image:payload})
+ assert.equal((await social(admin,null,direct)).chat.items.at(-1).image,payload)
+ assert.ok(!JSON.stringify(await social(c,null,direct)).includes(payload))
+ assert.ok(!JSON.stringify(await call('',null,'page=/matches')).includes('private text'))
  const timer={action:'timer',version:1,match:match.id}
  assert.ok((await call(p,timer)).error)
  const started=(await call(admin,timer)).match.started
@@ -73,4 +96,5 @@ test('Approvals, queue, privacy, live goals, overlay, custom games and bans',asy
  await call(admin,{action:'ban',id:b})
  assert.ok((await call(p)).error)
 })
+
 

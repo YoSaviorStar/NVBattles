@@ -36,7 +36,8 @@ function update(d,b,mod,m){
   d.history.unshift({...info,winner:'void',mod,closed:now,scores:m.ids.map(id=>[d.players[id].points,d.players[id].points])})
   return
  }
- const seconds=m.started?Math.max(0,Math.floor((now-m.started)/1000)):0
+ const seconds=Math.floor(elapsed(m,now)/1000)
+ check((!m.breaking||b.action==='finish')&&!m.checking,'Resolve the break or bug check first.')
  const line=b.line
  check(Array.isArray(line)&&line.length===2&&line.every(n=>Number.isInteger(n)&&n>=0&&n<=9999),'Scores must be 0–9999')
  if(b.action!=='live')check(line[0]!==line[1],'Final scores cannot be tied.')
@@ -113,8 +114,6 @@ export function change(d,b,id,games){
  case 'adjust':{
   check(p&&!p.banned&&!current(d,p.id)&&p.points===b.before,'Refresh or finish this player’s match first.')
   check(Number.isSafeInteger(b.points)&&b.points>=0)
-  check(p.points!=null||p.games>=5,'Complete five placement matches first.')
-  if(pending(p))check(b.points>=300&&b.points<1300,'First placement must be Bronze 4 through Platinum 1.')
   d.history.unshift({ids:[p.id],mod:id,closed:Date.now(),scores:[[p.points,b.points]],winner:'adjust',name:'Rank adjustment'})
   p.points=b.points
   return
@@ -130,15 +129,17 @@ export function change(d,b,id,games){
   }
   return
  }
+ case 'pause':case 'break':case 'return':case 'setTime':case 'warn':case 'spectrum':case 'check':case 'decision':
+  return control(d.active.find(x=>x.id===b.match),b)
  case 'timer':case 'setup':case 'palette':{
   const m=d.active.find(x=>x.id===b.match)
   check(m,'Select a current match')
   check((m.version||0)===b.version,'Match updated. Refresh and retry.')
   if(b.action==='timer'){
-   check(!m.started,'The timer is already running.')
+   check(!m.started&&!m.breaking,'The timer is already running.')
    m.started=Date.now()
   }else if(b.action==='setup'){
-   check(Number.isInteger(b.skin)&&b.skin>=1&&b.skin<=14&&m.ids.includes(b.home)&&m.ids.includes(b.away)&&b.home!==b.away,'Choose a template, home player and away player.')
+   check(Number.isInteger(b.skin)&&b.skin>=1&&b.skin<=16&&m.ids.includes(b.home)&&m.ids.includes(b.away)&&b.home!==b.away,'Choose a template, home player and away player.')
    m.layout={skin:b.skin,home:b.home,colors:m.layout?.colors||{}}
   }else{
    check(m.layout,'Set up a scoreboard first.')
@@ -160,3 +161,34 @@ export function change(d,b,id,games){
 
 export const standings=people=>people.filter(p=>!p.banned&&p.points!=null).sort((a,b)=>b.points-a.points||a.name.localeCompare(b.name)).slice(0,25).map(p=>p.id)
 
+
+export function elapsed(m,now=Date.now()){
+ return (m.elapsed||0)+(m.started?Math.max(0,(m.closed||now)-m.started):0)
+}
+function control(m,b){
+ check(m,'Match unavailable')
+ check(m.version===b.version,'Match changed. Refresh first.')
+ const now=Date.now()
+ const freeze=()=>{m.elapsed=elapsed(m,now);m.started=0}
+ const flash=(kind,ms,side)=>m.flash={kind,side,stamp:now,until:now+ms}
+ if(m.breaking)check(b.action==='return','Resume match first.')
+ if(m.checking)check(b.action==='decision','Decide BUG or POINT first.')
+ switch(b.action){
+  case 'pause':check(m.started);freeze();break
+  case 'setTime':
+   check(Number.isSafeInteger(b.seconds)&&b.seconds>=0&&Number.isSafeInteger(b.seconds*1000))
+   m.elapsed=b.seconds*1000
+   if(m.started)m.started=now
+   break
+  case 'break':freeze();m.breaking=true;delete m.flash;break
+  case 'return':check(m.breaking);m.breaking=false;m.started=now;flash('returned',12000);break
+  case 'check':m.checking=true;delete m.flash;break
+  case 'decision':check(m.checking&&['bug','point'].includes(b.verdict));m.checking=false;flash(b.verdict,5000);break
+  case 'warn':case 'spectrum':
+   check([0,1].includes(b.side))
+   ;(m.warnings??=[]).push({kind:b.action,side:b.side,at:Math.floor(elapsed(m,now)/1000)})
+   flash(b.action,6000,b.side)
+   break
+ }
+ m.version++
+}
